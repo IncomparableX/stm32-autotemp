@@ -1,0 +1,31 @@
+# CMake, CubeMX and compiler outputs
+/build/
+/cmake-build-*/
+/mx.scratch/
+CMakeUserPresets.json
+compile_commands.json
+*.elf
+*.map
+*.o
+*.d
+*.su
+*.bin
+*.hex
+!/firmware/autotemp.bin
+!/firmware/autotemp.hex
+*.raw
+*.exe
+
+# Local settings, caches and credentials
+.cache/
+__pycache__/
+*.pyc
+.env
+.env.*
+*.pem
+*.key
+*.log
+*.bak
+*.swp
+.DS_Store
+Thumbs.db

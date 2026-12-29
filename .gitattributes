@@ -1,0 +1,4 @@
+Drivers/** linguist-vendored
+firmware/*.bin binary
+firmware/*.hex -text
+firmware/SHA256SUMS text eol=lf

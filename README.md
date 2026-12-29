@@ -1,83 +1,108 @@
-# STM32 智能双模式温控风扇
+# 基于 STM32 的智能双模式温控系统
 
-[下载完整工程 ZIP](https://github.com/IncomparableX/stm32-autotemp/archive/refs/heads/main.zip) · [扩展板接线表](docs/hardware.md) · [课堂实验与故障排查](docs/lab.md) · [预编译固件](firmware/)
+[下载完整工程（ZIP）](https://github.com/IncomparableX/stm32-autotemp/archive/refs/heads/main.zip) · [硬件接线说明](docs/hardware.md) · [实训与故障排查](docs/lab.md) · [预编译固件](firmware/)
 
-用野火小智 STM32F103C8T6 双 USB 核心板和配套扩展板做一台温控风扇。DHT11 每 2.2 秒采样一次，中文 OLED 显示温度、模式和输出。自动模式按温差调速并在超温时声光报警，手动模式用按键切换四个档位。
+本项目基于野火小智 STM32F103C8T6 双 USB 核心板及配套扩展板，面向嵌入式系统课程实训。系统通过 DHT11 采集环境温度，使用 OLED 显示温度及运行状态，并通过 TB6612FNG 驱动直流风扇。自动模式根据温差分级调速，手动模式通过按键选择档位。
 
-**课堂小实验**　如果屏幕显示 24.0 ℃，保持环境温度不变，只调整阈值，就能观察全部四种输出。先把阈值调到 24 ℃，再每次按一下 KEY2 逐步调低，最后用 KEY1 调回 24 ℃。
+## 系统功能
 
-| 阈值示例 | 实测温度减阈值 | 目标 PWM | 状态灯 | 蜂鸣器 |
-| --- | --- | --- | --- | --- |
-| 24 ℃ | 温差 ≤ 0 ℃ | 0% | 绿 | 静音 |
-| 23 ℃ | 0 ℃ < 温差 ≤ 2 ℃ | 45% | 红 | 刚超温时短响三声 |
-| 21 ℃ | 2 ℃ < 温差 ≤ 5 ℃ | 70% | 红 | 持续超温时每 2 秒提醒一次 |
-| 18 ℃ | 温差 > 5 ℃ | 100% | 红 | 继续提醒 |
+- **温度采集与显示**　采样周期为 2.2 s。开机显示“数智技术学院”欢迎界面，随后显示温度、控制模式、设定阈值或手动档位及目标占空比。
+- **自动控制**　上电默认进入自动模式，温度阈值为 20 ℃。阈值可在 10～45 ℃ 范围内调节，复位后恢复默认值。
+- **手动控制**　每次切换至手动模式时，风扇进入 0 档，蓝色指示灯点亮，蜂鸣器停止报警。
+- **风扇驱动**　TIM3 通道 3 输出 20 kHz PWM 信号。启动和升档采用渐增占空比的方式，停机指令立即生效。
 
-无论从哪一档进入超温状态，首次都会响三声。超温期间换档不会重新响三声。屏幕百分比是目标占空比，进度条跟随实际 PWM 输出。系统没有转速传感器，判断电机是否转动还要观察实物。
+### 自动调速与报警
 
-## 第一次上电
+温差 ΔT 为实测温度减去设定阈值。下表适用于自动模式下有有效温度数据的情况。
 
-> **先断电接线，先不接马达。** 上电默认自动模式，阈值为 20 ℃。如果室温高于 20 ℃，首次有效采样后就会启动风扇。接入电机前请固定马达，首次试转先取下扇叶。
+| 温差 ΔT | 目标 PWM 占空比 | 风扇状态 | 指示灯 |
+| --- | ---: | --- | --- |
+| ΔT ≤ 0 ℃ | 0% | 停机 | 绿色 |
+| 0 ℃ < ΔT ≤ 2 ℃ | 45% | 低速 | 红色 |
+| 2 ℃ < ΔT ≤ 5 ℃ | 70% | 中速 | 红色 |
+| ΔT > 5 ℃ | 100% | 高速 | 红色 |
 
-1. 对照[接线表](docs/hardware.md)接好 DHT11、OLED 和蜂鸣器。核对模块丝印和电源极性。
-2. 解压工程，保持 BOOT0 为低，通过支持所用下载器的烧录工具连接 SWD。优先选择 [autotemp.hex](firmware/autotemp.hex)，文件已包含地址。使用 [autotemp.bin](firmware/autotemp.bin) 时指定起始地址 `0x08000000`。两者任选一种。
-3. 复位后应看到“数智技术学院”欢迎页，约 2.2 秒后核对温度与默认阈值。黑屏或出现 E1～E4 时，先看[排查步骤](docs/lab.md)。
-4. 断电接入 TB6612FNG 和配套 130 马达。优先用分线接法，逻辑电源 VCC 接 3.3 V，电机电源 VM 接 5 V，电源共地。若使用 U6 直插座，先阅读[电压与跳线说明](docs/hardware.md)，J17 选择 **5 V**，禁止给配套马达接 12 V。
-5. 上电后按扩展板 KEY 切换到手动，确认蓝灯亮，按 KEY1 逐档试转。再次按 KEY 回到自动模式，按上表完成实验。
+进入超温状态时，蜂鸣器连续短响三次。持续超温期间，每 2 s 短响一次。调速档位变化不会重复触发首次报警。温度降至阈值或以下时，风扇停机，报警解除。
 
-| 外设 | 扩展板位置或模块端子 | STM32 引脚 |
+OLED 底部百分比表示目标占空比，分段条表示当前 PWM 输出。系统未配置转速传感器，实际转速需另行测量。
+
+### 按键定义
+
+| 按键 | 引脚 | 自动模式 | 手动模式 |
+| --- | --- | --- | --- |
+| 扩展板 KEY | PB15 | 切换至手动模式 | 切换至自动模式 |
+| 核心板 KEY1 | PA0 | 阈值增加 1 ℃ | 升一档 |
+| 核心板 KEY2 | PC13 | 阈值降低 1 ℃ | 降一档 |
+
+阈值和档位均可循环调节。手动模式 0～3 档的目标占空比分别为 0%、45%、70%、100%。按键按下后仅触发一次，长按不连续触发。
+
+## 硬件连接
+
+| 模块 | 扩展板接口或模块端子 | 信号与引脚 |
 | --- | --- | --- |
-| 0.96 英寸 SSD1306 OLED，128×64 | **U5 专口**，VCC 接 3.3 V，GND 接地 | SCL → PB6，SDA → PB7 |
-| DHT11 | J20，通用 IO3 | I/O → PB12 |
-| 野火有源蜂鸣器 | J14，通用 IO4 | SIG → PA6 |
-| TB6612FNG A 路 | PWMA、AIN1、AIN2、STBY | PB0、PA4、PA5、PA7 |
-| SWD 下载器 | SWDIO、SWCLK、GND | PA13、PA14、GND |
+| SSD1306 OLED，128 × 64 | U5，OLED 专用接口 | SCL → PB6，SDA → PB7 |
+| DHT11 温湿度传感器 | J20，通用 IO3 | I/O → PB12 |
+| 有源蜂鸣器 | J14，通用 IO4 | SIG → PA6 |
+| TB6612FNG 电机驱动模块 | A 通道 | PWMA → PB0，AIN1 → PA4，AIN2 → PA5，STBY → PA7 |
+| SWD 下载器 | 核心板 SWD 接口 | SWDIO → PA13，SWCLK → PA14，GND 共地 |
 
-## 按键与异常状态
+> [!WARNING]
+> 接线前应断开电源。室温高于 20 ℃ 时，系统首次取得有效读数后可能自动启动风扇。首次烧录时应断开电机，试转前应固定电机并拆下扇叶。电机驱动模块的逻辑电源与电机电源接法见[硬件接线说明](docs/hardware.md)。
 
-| 按键 | 自动模式 | 手动模式 |
-| --- | --- | --- |
-| 扩展板 KEY · PB15 | 切换到手动 0 档，蓝灯亮 | 切换到自动，按最近的有效温度判断 |
-| 核心板 KEY1 · PA0 | 阈值增加 1 ℃ | 增加一档 |
-| 核心板 KEY2 · PC13 | 阈值减少 1 ℃ | 减少一档 |
+## 工程下载与固件烧录
 
-阈值在 10～45 ℃ 之间循环，复位后恢复 20 ℃。手动档位按 0%、45%、70%、100% 循环，手动模式不报警。按键每次按下只触发一次。
+1. 下载并解压[完整工程](https://github.com/IncomparableX/stm32-autotemp/archive/refs/heads/main.zip)。使用预编译固件时，无需安装编译工具链。
+2. 连接显示屏、温度传感器、蜂鸣器及 SWD 下载器，确认 BOOT0 为低电平。
+3. 使用与下载器兼容的烧录工具，按下表选择一种固件格式。烧录完成后复位开发板。
+4. 核对欢迎界面、温度读数和默认阈值。确认采样正常后，断电连接电机驱动模块与电机，按[实训指导](docs/lab.md)完成验收。
 
-已有有效读数时，连续漏读一两次会保留上次温度，并显示小号错误码。连续失败三次后显示“读取失败”，自动模式停止风扇、熄灭状态灯并停止报警，手动模式仍可调速。采样成功后自动恢复。**本工程用于教学演示，请勿用于设备过热保护。**
+| 文件 | 烧录说明 |
+| --- | --- |
+| [autotemp.hex](firmware/autotemp.hex) | Intel HEX 格式，文件包含写入地址 |
+| [autotemp.bin](firmware/autotemp.bin) | 原始二进制格式，起始地址为 `0x08000000` |
 
-## 从源码编译
+校验值见 [SHA256SUMS](firmware/SHA256SUMS)。单独下载固件时，应在 GitHub 文件页面选择 **Download raw file**，避免将网页保存为固件。
 
-工程使用 C11、STM32 HAL 和 CMake。源码已包含所需 CMSIS、HAL、启动文件和链接脚本，可直接构建，无需先用 CubeMX 重新生成。
+## 源码构建
 
-- **VS Code**　配置 STM32Cube 开发环境和 CMake Tools，打开包含 `CMakeLists.txt` 的工程根目录，选择 `Debug` 预设并生成。仓库里的 VS Code 设置使用 `cube-cmake`。
-- **命令行**　准备 CMake 3.22 或更高版本、Ninja、Arm GNU Toolchain（含 `arm-none-eabi-gcc`、`arm-none-eabi-objcopy` 和 newlib-nano），确保工具在 PATH 中。在工程根目录执行以下命令。
+工程采用 C11、STM32 HAL、CMake 和 Ninja，已包含 CMSIS、HAL 驱动、启动文件和链接脚本。首次构建无需重新生成 CubeMX 工程。
+
+**VS Code**　配置 STM32Cube 开发环境及 CMake Tools，打开包含 `CMakeLists.txt` 的工程根目录，选择 `Debug` 预设并执行生成操作。仓库中的 VS Code 配置使用 `cube-cmake`。
+
+**命令行**　安装 CMake 3.22 或更高版本、Ninja 和 Arm GNU Toolchain，确保 `arm-none-eabi-gcc`、`arm-none-eabi-objcopy` 位于 PATH 中，工具链包含 newlib-nano。在工程根目录执行以下命令。
 
 ```sh
 cmake --preset Debug
 cmake --build --preset Debug
 ```
 
-构建结果在 `build/Debug/` 下，包括 `autotemp.elf`、`autotemp.hex`、`autotemp.bin`。修改源码后请烧录新生成的文件。`firmware/` 中保存的是随仓库发布的示例固件，构建不会自动替换它们。校验值见 [SHA256SUMS](firmware/SHA256SUMS)。
+构建产物位于 `build/Debug/`，包括 `autotemp.elf`、`autotemp.hex` 和 `autotemp.bin`。修改源码后应使用该目录中的新固件。构建过程不会覆盖 `firmware/` 中的发布版本。
 
-## 不接开发板也能做的实验
+## 离线测试
 
-安装 Python 3.8+ 和电脑本机的 GCC，进入工程根目录运行以下命令。Linux 或 macOS 可用 `python3`。
+在安装 Python 3.8 或更高版本及本机 GCC 的计算机上，进入工程根目录执行以下命令。
 
 ```sh
 python Tests/run.py
 ```
 
-脚本在临时目录编译并运行三组测试，分别检查控制逻辑、OLED 绘制和模拟 DHT11 波形。实际接线、电源稳定性与风扇起转需要在开发板上验证。
+测试范围包括温控逻辑、OLED 界面绘制及 DHT11 模拟波形解析。电源稳定性、实际通信时序和电机起转情况需在实物上验证。
 
-| 想做的修改 | 从这里开始 |
+## 工程结构
+
+| 目录或文件 | 主要内容 |
 | --- | --- |
-| 改默认阈值、按键消抖或报警间隔 | [App/control.h](App/control.h) |
-| 改分档边界、占空比和报警逻辑 | [App/control.c](App/control.c) |
-| 查看按键、采样与电机如何协同工作 | [App/app.c](App/app.c) |
-| 分析传感器时序和校验 | [App/dht11.c](App/dht11.c) |
-| 修改欢迎页、温度显示与字模 | [App/oled_ui.c](App/oled_ui.c) · [App/oled_zh.h](App/oled_zh.h) |
-| 查看 20 kHz PWM 与引脚配置 | [Core/Src/tim.c](Core/Src/tim.c) · [autotemp.ioc](autotemp.ioc) |
+| [App/](App/) | 温控算法、按键处理、传感器驱动、显示与报警 |
+| [Core/](Core/) | 主程序、系统时钟、GPIO 和定时器初始化 |
+| [Drivers/](Drivers/) | CMSIS 和 STM32F1 HAL 驱动 |
+| [cmake/](cmake/) | 交叉编译工具链及构建配置 |
+| [Tests/](Tests/) | 主机端测试程序及执行脚本 |
+| [docs/](docs/) | 硬件接线说明与实训指导 |
+| [firmware/](firmware/) | 预编译固件及 SHA-256 校验值 |
+| [autotemp.ioc](autotemp.ioc) | STM32CubeMX 工程配置 |
 
-## 第三方组件
+## 使用范围与第三方组件
 
-随工程保留原始版权声明与许可文件，包括 [CMSIS](Drivers/CMSIS/LICENSE.txt)、[STM32F1 器件支持文件](Drivers/CMSIS/Device/ST/STM32F1xx/LICENSE.txt) 和 [STM32F1 HAL](Drivers/STM32F1xx_HAL_Driver/LICENSE.txt)。
+本工程用于教学与实验。连续三次采样失败时，自动模式停止风扇并解除报警，手动模式保留当前档位。该故障处理策略不适用于设备过热保护。
+
+第三方组件保留原有版权声明及许可文件，详见 [CMSIS](Drivers/CMSIS/LICENSE.txt)、[STM32F1 器件支持文件](Drivers/CMSIS/Device/ST/STM32F1xx/LICENSE.txt) 和 [STM32F1 HAL](Drivers/STM32F1xx_HAL_Driver/LICENSE.txt)。
